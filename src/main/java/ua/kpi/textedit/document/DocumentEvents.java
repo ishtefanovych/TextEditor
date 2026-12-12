@@ -18,4 +18,7 @@ public final class DocumentEvents {
 
     public record EncodingChanged(Document document) implements Event {
     }
+
+    public record Reloaded(Document document) implements Event {
+    }
 }

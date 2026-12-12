@@ -6,6 +6,9 @@ import ua.kpi.textedit.core.event.EventBus;
 import ua.kpi.textedit.document.Document;
 import ua.kpi.textedit.document.DocumentEvents;
 import ua.kpi.textedit.document.DocumentService;
+import ua.kpi.textedit.editing.EditEvents;
+import ua.kpi.textedit.editing.EditService;
+import ua.kpi.textedit.editing.HistoryManager;
 import ua.kpi.textedit.encoding.BomDetector;
 import ua.kpi.textedit.encoding.EncodingService;
 
@@ -38,7 +41,11 @@ public class MainWindow extends JFrame {
 
     private final ServiceRegistry registry;
     private final EncodingService encodings;
+    private final EditService edits;
     private final FileActions files;
+    private final FindReplaceDialog findDialog;
+    private final JMenuItem undoItem = new JMenuItem("Скасувати");
+    private final JMenuItem redoItem = new JMenuItem("Повторити");
     private final JTabbedPane tabs = new JTabbedPane();
     private final StatusBar statusBar = new StatusBar();
     private final JMenu reopenMenu = new JMenu("Перевідкрити в кодуванні");
@@ -49,7 +56,9 @@ public class MainWindow extends JFrame {
         super("TextEdit");
         this.registry = registry;
         this.encodings = registry.get(EncodingService.class);
+        this.edits = registry.get(EditService.class);
         this.files = new FileActions(this, registry.get(DocumentService.class));
+        this.findDialog = new FindReplaceDialog(this, edits);
 
         setJMenuBar(createMenuBar());
         add(tabs, BorderLayout.CENTER);
@@ -70,6 +79,8 @@ public class MainWindow extends JFrame {
                         + e.document().charset().name())));
         bus.subscribe(DocumentEvents.Saved.class, e -> SwingUtilities.invokeLater(this::refreshTabs));
         bus.subscribe(DocumentEvents.EncodingChanged.class, e -> SwingUtilities.invokeLater(this::refreshTabs));
+        bus.subscribe(DocumentEvents.Reloaded.class, e -> SwingUtilities.invokeLater(this::refreshTabs));
+        bus.subscribe(EditEvents.HistoryChanged.class, e -> SwingUtilities.invokeLater(this::updateEditMenu));
 
         setSize(1000, 700);
         setLocationRelativeTo(null);
@@ -89,16 +100,22 @@ public class MainWindow extends JFrame {
         file.add(item("Вихід", 0, 0, this::exit));
 
         JMenu edit = new JMenu("Правка");
-        edit.add(stub("Скасувати", KeyEvent.VK_Z, CTRL));
-        edit.add(stub("Повторити", KeyEvent.VK_Y, CTRL));
+        undoItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_Z, CTRL));
+        undoItem.addActionListener(e -> undo());
+        redoItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_Y, CTRL));
+        redoItem.addActionListener(e -> redo());
+        edit.add(undoItem);
+        edit.add(redoItem);
         edit.addSeparator();
         edit.add(item("Вирізати", KeyEvent.VK_X, CTRL, () -> withTab(t -> t.textArea().cut())));
         edit.add(item("Копіювати", KeyEvent.VK_C, CTRL, () -> withTab(t -> t.textArea().copy())));
         edit.add(item("Вставити", KeyEvent.VK_V, CTRL, () -> withTab(t -> t.textArea().paste())));
         edit.add(item("Виділити все", KeyEvent.VK_A, CTRL, () -> withTab(t -> t.textArea().selectAll())));
         edit.addSeparator();
-        edit.add(stub("Знайти...", KeyEvent.VK_F, CTRL));
-        edit.add(stub("Замінити...", KeyEvent.VK_H, CTRL));
+        edit.add(item("Знайти...", KeyEvent.VK_F, CTRL, () -> withTab(t -> findDialog.open(false))));
+        edit.add(item("Знайти далі", KeyEvent.VK_F3, 0, () -> findAgain(true)));
+        edit.add(item("Знайти попереднє", KeyEvent.VK_F3, SHIFT, () -> findAgain(false)));
+        edit.add(item("Замінити...", KeyEvent.VK_H, CTRL, () -> withTab(t -> findDialog.open(true))));
 
         JMenu encoding = new JMenu("Кодування");
         for (Charset charset : encodings.supported()) {
@@ -133,7 +150,7 @@ public class MainWindow extends JFrame {
 
         JMenu help = new JMenu("Довідка");
         help.add(item("Про програму", 0, 0, () -> JOptionPane.showMessageDialog(this,
-                "TextEdit 0.2\nТекстовий редактор з підтримкою кодувань,\nмакросів, сніпетів і підсвічування Java.",
+                "TextEdit 0.3\nТекстовий редактор з підтримкою кодувань,\nмакросів, сніпетів і підсвічування Java.",
                 "Про програму", JOptionPane.INFORMATION_MESSAGE)));
 
         bar.add(file);
@@ -170,7 +187,49 @@ public class MainWindow extends JFrame {
         }
     }
 
+    private void undo() {
+        withTab(t -> {
+            int caret = edits.undo(t.document());
+            if (caret >= 0) {
+                t.moveCaret(caret);
+            }
+            refreshTab(t);
+        });
+    }
+
+    private void redo() {
+        withTab(t -> {
+            int caret = edits.redo(t.document());
+            if (caret >= 0) {
+                t.moveCaret(caret);
+            }
+            refreshTab(t);
+        });
+    }
+
+    private void findAgain(boolean forward) {
+        if (!findDialog.hasQuery()) {
+            withTab(t -> findDialog.open(false));
+        } else if (forward) {
+            findDialog.findNext();
+        } else {
+            findDialog.findPrevious();
+        }
+    }
+
+    private void updateEditMenu() {
+        EditorTab tab = currentTab();
+        HistoryManager history = tab != null ? edits.history(tab.document()) : null;
+        boolean canUndo = history != null && history.canUndo();
+        boolean canRedo = history != null && history.canRedo();
+        undoItem.setEnabled(canUndo);
+        redoItem.setEnabled(canRedo);
+        undoItem.setText(canUndo ? "Скасувати: " + history.undoName() : "Скасувати");
+        redoItem.setText(canRedo ? "Повторити: " + history.redoName() : "Повторити");
+    }
+
     public void addTab(Document document) {
+        edits.attach(document);
         EditorTab tab = new EditorTab(document);
         tab.textArea().addCaretListener(e -> updatePosition());
         document.content().addDocumentListener(new DocumentListener() {
@@ -245,6 +304,7 @@ public class MainWindow extends JFrame {
         boolean hasTab = tab != null;
         reopenMenu.setEnabled(hasTab && tab.document().path() != null);
         convertMenu.setEnabled(hasTab);
+        updateEditMenu();
         if (!hasTab) {
             setTitle("TextEdit");
             statusBar.clearDocumentInfo();

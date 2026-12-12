@@ -5,9 +5,15 @@ import ua.kpi.textedit.document.Document;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
+import javax.swing.KeyStroke;
+import javax.swing.UIManager;
 import javax.swing.text.BadLocationException;
+import javax.swing.text.DefaultCaret;
 import java.awt.BorderLayout;
 import java.awt.Font;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
+import java.awt.geom.Rectangle2D;
 
 public class EditorTab extends JPanel {
 
@@ -20,7 +26,37 @@ public class EditorTab extends JPanel {
         textArea = new JTextArea(document.content());
         textArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 14));
         textArea.setTabSize(4);
+        textArea.setCaret(new KeepSelectionCaret());
+        textArea.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_H, InputEvent.CTRL_DOWN_MASK), "none");
         add(new JScrollPane(textArea), BorderLayout.CENTER);
+    }
+
+    public void selectRange(int start, int end) {
+        textArea.select(start, end);
+        try {
+            Rectangle2D view = textArea.modelToView2D(start);
+            if (view != null) {
+                textArea.scrollRectToVisible(view.getBounds());
+            }
+        } catch (BadLocationException ignored) {
+        }
+    }
+
+    public void moveCaret(int offset) {
+        int bounded = Math.max(0, Math.min(offset, document.content().getLength()));
+        textArea.setCaretPosition(bounded);
+    }
+
+    private static class KeepSelectionCaret extends DefaultCaret {
+
+        KeepSelectionCaret() {
+            setBlinkRate(UIManager.getInt("TextArea.caretBlinkRate"));
+        }
+
+        @Override
+        public void setSelectionVisible(boolean visible) {
+            super.setSelectionVisible(true);
+        }
     }
 
     public Document document() {

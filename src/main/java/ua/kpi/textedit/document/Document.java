@@ -18,6 +18,7 @@ public class Document {
     private boolean modified;
     private boolean hasDecodingErrors;
     private String detector = "";
+    private boolean loading;
 
     Document(int number, Charset charset, LineEnding lineEnding) {
         this.number = number;
@@ -48,8 +49,17 @@ public class Document {
         lineEnding = file.lineEnding();
         hasDecodingErrors = file.hasDecodingErrors();
         detector = file.detector();
-        setText(file.text());
+        loading = true;
+        try {
+            setText(file.text());
+        } finally {
+            loading = false;
+        }
         modified = false;
+    }
+
+    public boolean isLoading() {
+        return loading;
     }
 
     private void setText(String text) {
@@ -108,7 +118,7 @@ public class Document {
         return modified;
     }
 
-    void setModified(boolean modified) {
+    public void setModified(boolean modified) {
         this.modified = modified;
     }
 

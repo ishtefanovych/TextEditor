@@ -72,7 +72,7 @@ public class DocumentService implements IService {
 
     public void reload(Document document, LoadedFile file) {
         document.apply(file);
-        bus.publish(new DocumentEvents.EncodingChanged(document));
+        bus.publish(new DocumentEvents.Reloaded(document));
     }
 
     public void changeEncoding(Document document, Charset charset) throws UnmappableTextException {

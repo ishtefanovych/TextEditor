@@ -3,6 +3,7 @@ package ua.kpi.textedit.app;
 import ua.kpi.textedit.core.ServiceRegistry;
 import ua.kpi.textedit.core.event.EventBus;
 import ua.kpi.textedit.document.DocumentService;
+import ua.kpi.textedit.editing.EditService;
 import ua.kpi.textedit.encoding.EncodingService;
 import ua.kpi.textedit.storage.StorageService;
 import ua.kpi.textedit.ui.MainWindow;
@@ -28,6 +29,7 @@ public class Main {
             registry.register(new StorageService(AppPaths.database()));
             registry.register(encodings);
             registry.register(new DocumentService(encodings, bus));
+            registry.register(new EditService(bus));
             registry.startAll();
         } catch (RuntimeException e) {
             JOptionPane.showMessageDialog(null,
