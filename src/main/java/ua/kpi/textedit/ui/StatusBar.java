@@ -56,4 +56,10 @@ public class StatusBar extends JPanel {
     public void setLineEnding(String name) {
         lineEnding.setText(name);
     }
+
+    public void clearDocumentInfo() {
+        position.setText(" ");
+        encoding.setText(" ");
+        lineEnding.setText(" ");
+    }
 }

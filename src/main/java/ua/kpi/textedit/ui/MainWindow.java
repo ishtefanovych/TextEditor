@@ -3,7 +3,13 @@ package ua.kpi.textedit.ui;
 import ua.kpi.textedit.core.ServiceRegistry;
 import ua.kpi.textedit.core.event.ErrorOccurred;
 import ua.kpi.textedit.core.event.EventBus;
+import ua.kpi.textedit.document.Document;
+import ua.kpi.textedit.document.DocumentEvents;
+import ua.kpi.textedit.document.DocumentService;
+import ua.kpi.textedit.encoding.BomDetector;
+import ua.kpi.textedit.encoding.EncodingService;
 
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JFrame;
 import javax.swing.JMenu;
 import javax.swing.JMenuBar;
@@ -12,11 +18,18 @@ import javax.swing.JOptionPane;
 import javax.swing.JTabbedPane;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import java.awt.BorderLayout;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.nio.charset.Charset;
+import java.nio.file.NoSuchFileException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
 
 public class MainWindow extends JFrame {
 
@@ -24,16 +37,24 @@ public class MainWindow extends JFrame {
     private static final int SHIFT = InputEvent.SHIFT_DOWN_MASK;
 
     private final ServiceRegistry registry;
+    private final EncodingService encodings;
+    private final FileActions files;
     private final JTabbedPane tabs = new JTabbedPane();
     private final StatusBar statusBar = new StatusBar();
+    private final JMenu reopenMenu = new JMenu("Перевідкрити в кодуванні");
+    private final JMenu convertMenu = new JMenu("Перетворити на кодування");
+    private final JCheckBoxMenuItem bomItem = new JCheckBoxMenuItem("Зберігати з BOM");
 
     public MainWindow(ServiceRegistry registry, EventBus bus) {
         super("TextEdit");
         this.registry = registry;
+        this.encodings = registry.get(EncodingService.class);
+        this.files = new FileActions(this, registry.get(DocumentService.class));
 
         setJMenuBar(createMenuBar());
         add(tabs, BorderLayout.CENTER);
         add(statusBar, BorderLayout.SOUTH);
+        tabs.addChangeListener(e -> updateStatus());
 
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
@@ -43,66 +64,81 @@ public class MainWindow extends JFrame {
             }
         });
 
-        bus.subscribe(ErrorOccurred.class, e -> SwingUtilities.invokeLater(() -> showError(e)));
+        bus.subscribe(ErrorOccurred.class, e -> SwingUtilities.invokeLater(() -> showError(e.message(), e.cause())));
+        bus.subscribe(DocumentEvents.Opened.class, e -> SwingUtilities.invokeLater(() ->
+                statusBar.setMessage("Відкрито " + e.document().title() + " за " + e.millis() + " мс, кодування "
+                        + e.document().charset().name())));
+        bus.subscribe(DocumentEvents.Saved.class, e -> SwingUtilities.invokeLater(this::refreshTabs));
+        bus.subscribe(DocumentEvents.EncodingChanged.class, e -> SwingUtilities.invokeLater(this::refreshTabs));
 
         setSize(1000, 700);
         setLocationRelativeTo(null);
+        updateStatus();
     }
 
     private JMenuBar createMenuBar() {
         JMenuBar bar = new JMenuBar();
 
         JMenu file = new JMenu("Файл");
-        file.add(item("Новий", KeyEvent.VK_N, CTRL));
-        file.add(item("Відкрити...", KeyEvent.VK_O, CTRL));
-        file.add(item("Зберегти", KeyEvent.VK_S, CTRL));
-        file.add(item("Зберегти як...", KeyEvent.VK_S, CTRL | SHIFT));
+        file.add(item("Новий", KeyEvent.VK_N, CTRL, files::newDocument));
+        file.add(item("Відкрити...", KeyEvent.VK_O, CTRL, files::open));
+        file.add(item("Зберегти", KeyEvent.VK_S, CTRL, () -> files.save(currentTab())));
+        file.add(item("Зберегти як...", KeyEvent.VK_S, CTRL | SHIFT, () -> files.saveAs(currentTab())));
+        file.add(item("Закрити вкладку", KeyEvent.VK_W, CTRL, () -> files.close(currentTab())));
         file.addSeparator();
-        JMenuItem exit = new JMenuItem("Вихід");
-        exit.addActionListener(e -> exit());
-        file.add(exit);
+        file.add(item("Вихід", 0, 0, this::exit));
 
         JMenu edit = new JMenu("Правка");
-        edit.add(item("Скасувати", KeyEvent.VK_Z, CTRL));
-        edit.add(item("Повторити", KeyEvent.VK_Y, CTRL));
+        edit.add(stub("Скасувати", KeyEvent.VK_Z, CTRL));
+        edit.add(stub("Повторити", KeyEvent.VK_Y, CTRL));
         edit.addSeparator();
-        edit.add(item("Вирізати", KeyEvent.VK_X, CTRL));
-        edit.add(item("Копіювати", KeyEvent.VK_C, CTRL));
-        edit.add(item("Вставити", KeyEvent.VK_V, CTRL));
+        edit.add(item("Вирізати", KeyEvent.VK_X, CTRL, () -> withTab(t -> t.textArea().cut())));
+        edit.add(item("Копіювати", KeyEvent.VK_C, CTRL, () -> withTab(t -> t.textArea().copy())));
+        edit.add(item("Вставити", KeyEvent.VK_V, CTRL, () -> withTab(t -> t.textArea().paste())));
+        edit.add(item("Виділити все", KeyEvent.VK_A, CTRL, () -> withTab(t -> t.textArea().selectAll())));
         edit.addSeparator();
-        edit.add(item("Знайти...", KeyEvent.VK_F, CTRL));
-        edit.add(item("Замінити...", KeyEvent.VK_H, CTRL));
+        edit.add(stub("Знайти...", KeyEvent.VK_F, CTRL));
+        edit.add(stub("Замінити...", KeyEvent.VK_H, CTRL));
+
+        JMenu encoding = new JMenu("Кодування");
+        for (Charset charset : encodings.supported()) {
+            reopenMenu.add(item(charset.name(), 0, 0, () -> files.reopenIn(currentTab(), charset)));
+            convertMenu.add(item(charset.name(), 0, 0, () -> files.convertTo(currentTab(), charset)));
+        }
+        bomItem.addActionListener(e -> files.setBom(currentTab(), bomItem.isSelected()));
+        encoding.add(reopenMenu);
+        encoding.add(convertMenu);
+        encoding.addSeparator();
+        encoding.add(bomItem);
 
         JMenu navigation = new JMenu("Навігація");
-        navigation.add(item("Перейти на рядок / сторінку...", KeyEvent.VK_G, CTRL));
+        navigation.add(stub("Перейти на рядок / сторінку...", KeyEvent.VK_G, CTRL));
         navigation.addSeparator();
-        navigation.add(item("Додати / зняти закладку", KeyEvent.VK_F2, CTRL));
-        navigation.add(item("Наступна закладка", KeyEvent.VK_F2, 0));
-        navigation.add(item("Попередня закладка", KeyEvent.VK_F2, SHIFT));
-        navigation.add(item("Список закладок...", 0, 0));
+        navigation.add(stub("Додати / зняти закладку", KeyEvent.VK_F2, CTRL));
+        navigation.add(stub("Наступна закладка", KeyEvent.VK_F2, 0));
+        navigation.add(stub("Попередня закладка", KeyEvent.VK_F2, SHIFT));
+        navigation.add(stub("Список закладок...", 0, 0));
 
         JMenu macros = new JMenu("Макроси");
-        macros.add(item("Почати / зупинити запис", KeyEvent.VK_R, CTRL | SHIFT));
-        macros.add(item("Відтворити останній", KeyEvent.VK_P, CTRL | SHIFT));
-        macros.add(item("Керування макросами...", 0, 0));
+        macros.add(stub("Почати / зупинити запис", KeyEvent.VK_R, CTRL | SHIFT));
+        macros.add(stub("Відтворити останній", KeyEvent.VK_P, CTRL | SHIFT));
+        macros.add(stub("Керування макросами...", 0, 0));
 
         JMenu snippets = new JMenu("Сніпети");
-        snippets.add(item("Підказки", KeyEvent.VK_SPACE, CTRL));
-        snippets.add(item("Керування сніпетами...", 0, 0));
+        snippets.add(stub("Підказки", KeyEvent.VK_SPACE, CTRL));
+        snippets.add(stub("Керування сніпетами...", 0, 0));
 
         JMenu settings = new JMenu("Налаштування");
-        settings.add(item("Кодування...", 0, 0));
-        settings.add(item("Параметри...", 0, 0));
+        settings.add(stub("Параметри...", 0, 0));
 
         JMenu help = new JMenu("Довідка");
-        JMenuItem about = new JMenuItem("Про програму");
-        about.addActionListener(e -> JOptionPane.showMessageDialog(this,
-                "TextEdit 0.1\nТекстовий редактор з підтримкою кодувань,\nмакросів, сніпетів і підсвічування Java.",
-                "Про програму", JOptionPane.INFORMATION_MESSAGE));
-        help.add(about);
+        help.add(item("Про програму", 0, 0, () -> JOptionPane.showMessageDialog(this,
+                "TextEdit 0.2\nТекстовий редактор з підтримкою кодувань,\nмакросів, сніпетів і підсвічування Java.",
+                "Про програму", JOptionPane.INFORMATION_MESSAGE)));
 
         bar.add(file);
         bar.add(edit);
+        bar.add(encoding);
         bar.add(navigation);
         bar.add(macros);
         bar.add(snippets);
@@ -111,30 +147,150 @@ public class MainWindow extends JFrame {
         return bar;
     }
 
-    private JMenuItem item(String text, int key, int modifiers) {
+    private JMenuItem item(String text, int key, int modifiers, Runnable action) {
         JMenuItem item = new JMenuItem(text);
         if (key != 0) {
             item.setAccelerator(KeyStroke.getKeyStroke(key, modifiers));
         }
+        item.addActionListener(e -> action.run());
+        return item;
+    }
+
+    private JMenuItem stub(String text, int key, int modifiers) {
+        JMenuItem item = item(text, key, modifiers, () -> {
+        });
         item.setEnabled(false);
         return item;
     }
 
-    private void showError(ErrorOccurred event) {
-        JOptionPane.showMessageDialog(this, event.message(), "Помилка", JOptionPane.ERROR_MESSAGE);
+    private void withTab(Consumer<EditorTab> action) {
+        EditorTab tab = currentTab();
+        if (tab != null) {
+            action.accept(tab);
+        }
     }
 
-    private void exit() {
-        dispose();
-        registry.stopAll();
-        System.exit(0);
+    public void addTab(Document document) {
+        EditorTab tab = new EditorTab(document);
+        tab.textArea().addCaretListener(e -> updatePosition());
+        document.content().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                SwingUtilities.invokeLater(() -> refreshTab(tab));
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                SwingUtilities.invokeLater(() -> refreshTab(tab));
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+            }
+        });
+        tabs.addTab(tab.title(), tab);
+        tabs.setSelectedComponent(tab);
+        refreshTab(tab);
+        tab.textArea().requestFocusInWindow();
+    }
+
+    public void removeTab(EditorTab tab) {
+        tabs.remove(tab);
+        updateStatus();
+    }
+
+    public void selectTab(Document document) {
+        for (EditorTab tab : editorTabs()) {
+            if (tab.document() == document) {
+                tabs.setSelectedComponent(tab);
+                return;
+            }
+        }
+    }
+
+    public EditorTab currentTab() {
+        return (EditorTab) tabs.getSelectedComponent();
+    }
+
+    public List<EditorTab> editorTabs() {
+        List<EditorTab> list = new ArrayList<>();
+        for (int i = 0; i < tabs.getTabCount(); i++) {
+            list.add((EditorTab) tabs.getComponentAt(i));
+        }
+        return list;
+    }
+
+    private void refreshTab(EditorTab tab) {
+        int index = tabs.indexOfComponent(tab);
+        if (index < 0) {
+            return;
+        }
+        tabs.setTitleAt(index, tab.title());
+        Document document = tab.document();
+        tabs.setToolTipTextAt(index, document.path() != null ? document.path().toString() : null);
+        if (tab == currentTab()) {
+            setTitle(tab.title() + " — TextEdit");
+        }
+    }
+
+    private void refreshTabs() {
+        for (EditorTab tab : editorTabs()) {
+            refreshTab(tab);
+        }
+        updateStatus();
+    }
+
+    private void updateStatus() {
+        EditorTab tab = currentTab();
+        boolean hasTab = tab != null;
+        reopenMenu.setEnabled(hasTab && tab.document().path() != null);
+        convertMenu.setEnabled(hasTab);
+        if (!hasTab) {
+            setTitle("TextEdit");
+            statusBar.clearDocumentInfo();
+            bomItem.setEnabled(false);
+            return;
+        }
+        Document document = tab.document();
+        setTitle(tab.title() + " — TextEdit");
+        statusBar.setEncoding(document.charset().name() + (document.hasBom() ? " BOM" : ""));
+        statusBar.setLineEnding(document.lineEnding().name());
+        bomItem.setEnabled(BomDetector.supportsBom(document.charset()));
+        bomItem.setSelected(document.hasBom());
+        updatePosition();
+    }
+
+    private void updatePosition() {
+        EditorTab tab = currentTab();
+        if (tab != null) {
+            statusBar.setPosition(tab.caretLine(), tab.caretColumn());
+        }
+    }
+
+    public void showError(String message, Throwable cause) {
+        String details = "";
+        if (cause instanceof NoSuchFileException) {
+            details = "\nФайл не знайдено.";
+        } else if (cause != null && cause.getMessage() != null) {
+            details = "\n" + cause.getMessage();
+        }
+        JOptionPane.showMessageDialog(this, message + details, "Помилка", JOptionPane.ERROR_MESSAGE);
+    }
+
+    public FileActions files() {
+        return files;
     }
 
     public StatusBar statusBar() {
         return statusBar;
     }
 
-    public JTabbedPane tabs() {
-        return tabs;
+    private void exit() {
+        if (!files.closeAll()) {
+            return;
+        }
+        dispose();
+        registry.stopAll();
+        System.exit(0);
     }
 }

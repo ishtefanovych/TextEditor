@@ -2,12 +2,15 @@ package ua.kpi.textedit.app;
 
 import ua.kpi.textedit.core.ServiceRegistry;
 import ua.kpi.textedit.core.event.EventBus;
+import ua.kpi.textedit.document.DocumentService;
+import ua.kpi.textedit.encoding.EncodingService;
 import ua.kpi.textedit.storage.StorageService;
 import ua.kpi.textedit.ui.MainWindow;
 
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
+import java.nio.file.Path;
 
 public class Main {
 
@@ -21,7 +24,10 @@ public class Main {
         ServiceRegistry registry = new ServiceRegistry();
 
         try {
+            EncodingService encodings = new EncodingService();
             registry.register(new StorageService(AppPaths.database()));
+            registry.register(encodings);
+            registry.register(new DocumentService(encodings, bus));
             registry.startAll();
         } catch (RuntimeException e) {
             JOptionPane.showMessageDialog(null,
@@ -31,6 +37,15 @@ public class Main {
             return;
         }
 
-        SwingUtilities.invokeLater(() -> new MainWindow(registry, bus).setVisible(true));
+        SwingUtilities.invokeLater(() -> {
+            MainWindow window = new MainWindow(registry, bus);
+            window.setVisible(true);
+            if (args.length == 0) {
+                window.files().newDocument();
+            }
+            for (String arg : args) {
+                window.files().openPath(Path.of(arg));
+            }
+        });
     }
 }
