@@ -11,6 +11,8 @@ import ua.kpi.textedit.editing.EditService;
 import ua.kpi.textedit.editing.HistoryManager;
 import ua.kpi.textedit.encoding.BomDetector;
 import ua.kpi.textedit.encoding.EncodingService;
+import ua.kpi.textedit.macro.MacroEvents;
+import ua.kpi.textedit.macro.MacroService;
 
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JFrame;
@@ -44,6 +46,9 @@ public class MainWindow extends JFrame {
     private final EditService edits;
     private final FileActions files;
     private final FindReplaceDialog findDialog;
+    private final MacroService macros;
+    private final MacroActions macroActions;
+    private final JMenuItem recordItem = new JMenuItem("Почати запис");
     private final JMenuItem undoItem = new JMenuItem("Скасувати");
     private final JMenuItem redoItem = new JMenuItem("Повторити");
     private final JTabbedPane tabs = new JTabbedPane();
@@ -59,6 +64,8 @@ public class MainWindow extends JFrame {
         this.edits = registry.get(EditService.class);
         this.files = new FileActions(this, registry.get(DocumentService.class));
         this.findDialog = new FindReplaceDialog(this, edits);
+        this.macros = registry.get(MacroService.class);
+        this.macroActions = new MacroActions(this, macros);
 
         setJMenuBar(createMenuBar());
         add(tabs, BorderLayout.CENTER);
@@ -81,6 +88,10 @@ public class MainWindow extends JFrame {
         bus.subscribe(DocumentEvents.EncodingChanged.class, e -> SwingUtilities.invokeLater(this::refreshTabs));
         bus.subscribe(DocumentEvents.Reloaded.class, e -> SwingUtilities.invokeLater(this::refreshTabs));
         bus.subscribe(EditEvents.HistoryChanged.class, e -> SwingUtilities.invokeLater(this::updateEditMenu));
+        bus.subscribe(MacroEvents.RecordingChanged.class, e -> SwingUtilities.invokeLater(() -> {
+            statusBar.setRecording(e.recording());
+            recordItem.setText(e.recording() ? "Зупинити запис" : "Почати запис");
+        }));
 
         setSize(1000, 700);
         setLocationRelativeTo(null);
@@ -113,8 +124,8 @@ public class MainWindow extends JFrame {
         edit.add(item("Виділити все", KeyEvent.VK_A, CTRL, () -> withTab(t -> t.textArea().selectAll())));
         edit.addSeparator();
         edit.add(item("Знайти...", KeyEvent.VK_F, CTRL, () -> withTab(t -> findDialog.open(false))));
-        edit.add(item("Знайти далі", KeyEvent.VK_F3, 0, () -> findAgain(true)));
-        edit.add(item("Знайти попереднє", KeyEvent.VK_F3, SHIFT, () -> findAgain(false)));
+        edit.add(item("Наступний збіг", KeyEvent.VK_F3, 0, () -> findAgain(true)));
+        edit.add(item("Попередній збіг", KeyEvent.VK_F3, SHIFT, () -> findAgain(false)));
         edit.add(item("Замінити...", KeyEvent.VK_H, CTRL, () -> withTab(t -> findDialog.open(true))));
 
         JMenu encoding = new JMenu("Кодування");
@@ -136,10 +147,14 @@ public class MainWindow extends JFrame {
         navigation.add(stub("Попередня закладка", KeyEvent.VK_F2, SHIFT));
         navigation.add(stub("Список закладок...", 0, 0));
 
-        JMenu macros = new JMenu("Макроси");
-        macros.add(stub("Почати / зупинити запис", KeyEvent.VK_R, CTRL | SHIFT));
-        macros.add(stub("Відтворити останній", KeyEvent.VK_P, CTRL | SHIFT));
-        macros.add(stub("Керування макросами...", 0, 0));
+        JMenu macroMenu = new JMenu("Макроси");
+        recordItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_R, CTRL | SHIFT));
+        recordItem.addActionListener(e -> withTab(t -> macroActions.toggleRecording()));
+        macroMenu.add(recordItem);
+        macroMenu.add(item("Відтворити останній", KeyEvent.VK_P, CTRL | SHIFT, () -> withTab(t -> macroActions.playLast())));
+        macroMenu.add(item("Відтворити кілька разів...", 0, 0, () -> withTab(t -> macroActions.playLastTimes())));
+        macroMenu.addSeparator();
+        macroMenu.add(item("Керування макросами...", 0, 0, macroActions::manage));
 
         JMenu snippets = new JMenu("Сніпети");
         snippets.add(stub("Підказки", KeyEvent.VK_SPACE, CTRL));
@@ -150,14 +165,14 @@ public class MainWindow extends JFrame {
 
         JMenu help = new JMenu("Довідка");
         help.add(item("Про програму", 0, 0, () -> JOptionPane.showMessageDialog(this,
-                "TextEdit 0.3\nТекстовий редактор з підтримкою кодувань,\nмакросів, сніпетів і підсвічування Java.",
+                "TextEdit 0.4\nТекстовий редактор з підтримкою кодувань,\nмакросів, сніпетів і підсвічування Java.",
                 "Про програму", JOptionPane.INFORMATION_MESSAGE)));
 
         bar.add(file);
         bar.add(edit);
         bar.add(encoding);
         bar.add(navigation);
-        bar.add(macros);
+        bar.add(macroMenu);
         bar.add(snippets);
         bar.add(settings);
         bar.add(help);
@@ -231,6 +246,7 @@ public class MainWindow extends JFrame {
     public void addTab(Document document) {
         edits.attach(document);
         EditorTab tab = new EditorTab(document);
+        MacroRecorder.install(tab.textArea(), macros);
         tab.textArea().addCaretListener(e -> updatePosition());
         document.content().addDocumentListener(new DocumentListener() {
             @Override

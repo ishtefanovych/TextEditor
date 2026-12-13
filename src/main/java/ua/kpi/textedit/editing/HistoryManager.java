@@ -26,6 +26,10 @@ public class HistoryManager {
 
     public void execute(ICommand command) {
         command.execute();
+        record(command);
+    }
+
+    public void record(ICommand command) {
         ICommand top = undoStack.peek();
         boolean merged = top != null && !isAtSavedState() && top.mergeWith(command);
         if (!merged) {

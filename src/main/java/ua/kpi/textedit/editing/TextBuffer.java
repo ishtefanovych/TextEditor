@@ -38,6 +38,27 @@ public class TextBuffer {
         return content().getLength();
     }
 
+    public char charAt(int offset) {
+        return text(offset, 1).charAt(0);
+    }
+
+    public int lineCount() {
+        return content().getDefaultRootElement().getElementCount();
+    }
+
+    public int lineOf(int offset) {
+        return content().getDefaultRootElement().getElementIndex(offset);
+    }
+
+    public int lineStart(int line) {
+        return content().getDefaultRootElement().getElement(line).getStartOffset();
+    }
+
+    public int lineEnd(int line) {
+        int end = content().getDefaultRootElement().getElement(line).getEndOffset() - 1;
+        return Math.min(end, length());
+    }
+
     public Document document() {
         return document;
     }

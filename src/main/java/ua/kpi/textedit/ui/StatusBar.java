@@ -6,6 +6,7 @@ import javax.swing.JPanel;
 import javax.swing.JSeparator;
 import javax.swing.SwingConstants;
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 
@@ -15,12 +16,16 @@ public class StatusBar extends JPanel {
     private final JLabel position = new JLabel();
     private final JLabel encoding = new JLabel();
     private final JLabel lineEnding = new JLabel();
+    private final JLabel recording = new JLabel("● Запис макросу");
 
     public StatusBar() {
         super(new BorderLayout());
         setBorder(BorderFactory.createEmptyBorder(2, 8, 2, 8));
 
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        recording.setForeground(new Color(200, 0, 0));
+        recording.setVisible(false);
+        right.add(recording);
         right.add(position);
         right.add(separator());
         right.add(encoding);
@@ -55,6 +60,10 @@ public class StatusBar extends JPanel {
 
     public void setLineEnding(String name) {
         lineEnding.setText(name);
+    }
+
+    public void setRecording(boolean recording) {
+        this.recording.setVisible(recording);
     }
 
     public void clearDocumentInfo() {

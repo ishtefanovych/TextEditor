@@ -5,6 +5,7 @@ import ua.kpi.textedit.core.event.EventBus;
 import ua.kpi.textedit.document.DocumentService;
 import ua.kpi.textedit.editing.EditService;
 import ua.kpi.textedit.encoding.EncodingService;
+import ua.kpi.textedit.macro.MacroService;
 import ua.kpi.textedit.storage.StorageService;
 import ua.kpi.textedit.ui.MainWindow;
 
@@ -25,11 +26,14 @@ public class Main {
         ServiceRegistry registry = new ServiceRegistry();
 
         try {
+            StorageService storage = new StorageService(AppPaths.database());
             EncodingService encodings = new EncodingService();
-            registry.register(new StorageService(AppPaths.database()));
+            EditService edits = new EditService(bus);
+            registry.register(storage);
             registry.register(encodings);
             registry.register(new DocumentService(encodings, bus));
-            registry.register(new EditService(bus));
+            registry.register(edits);
+            registry.register(new MacroService(storage, edits, bus));
             registry.startAll();
         } catch (RuntimeException e) {
             JOptionPane.showMessageDialog(null,
