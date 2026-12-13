@@ -36,7 +36,7 @@ public class SnippetManagerDialog extends JDialog {
     private final JList<Snippet> list = new JList<>(model);
     private final JTextField abbreviation = new JTextField(20);
     private final JTextField description = new JTextField(20);
-    private final JTextArea template = new JTextArea(10, 40);
+    private final JTextArea template = new JTextArea(8, 32);
     private final JButton deleteButton = new JButton("Видалити");
     private Snippet current;
 
@@ -88,11 +88,13 @@ public class SnippetManagerDialog extends JDialog {
         c.gridy = 3;
         c.weighty = 0;
         c.fill = GridBagConstraints.HORIZONTAL;
-        form.add(new JLabel("<html>$0 — позиція курсора, ${1:текст} — поле для заповнення (Tab — наступне),<br>"
-                + "${DATE} — дата, ${TIME} — час, ${FILE} — назва файлу без розширення, $$ — знак $</html>"), c);
+        form.add(new JLabel("<html>$0 — позиція курсора після вставки<br>"
+                + "${1:текст} — поле для заповнення, Tab — наступне поле<br>"
+                + "${DATE}, ${TIME} — дата і час, ${FILE} — назва файлу<br>"
+                + "$$ — знак $</html>"), c);
 
         JScrollPane listScroll = new JScrollPane(list);
-        listScroll.setPreferredSize(new Dimension(220, 300));
+        listScroll.setPreferredSize(new Dimension(270, 300));
 
         JButton newButton = new JButton("Новий");
         JButton saveButton = new JButton("Зберегти");

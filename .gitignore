@@ -6,3 +6,5 @@ out/
 *.log
 .DS_Store
 dependency-reduced-pom.xml
+dist/
+docs/diagrams/

@@ -44,11 +44,14 @@ import javax.swing.event.MenuListener;
 import java.awt.BorderLayout;
 import java.awt.Font;
 import java.awt.GraphicsEnvironment;
+import java.awt.Image;
+import java.awt.Toolkit;
 import java.awt.Rectangle;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.net.URL;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -147,8 +150,20 @@ public class MainWindow extends JFrame {
             recordItem.setText(e.recording() ? "Зупинити запис" : "Почати запис");
         }));
 
+        setIconImages(loadIcons());
         restoreBounds();
         applySettings();
+    }
+
+    private List<Image> loadIcons() {
+        List<Image> icons = new ArrayList<>();
+        for (int size : new int[]{16, 32, 48, 256}) {
+            URL url = getClass().getResource("/icons/textedit-" + size + ".png");
+            if (url != null) {
+                icons.add(Toolkit.getDefaultToolkit().getImage(url));
+            }
+        }
+        return icons;
     }
 
     private Font editorFont() {

@@ -30,7 +30,7 @@ public class CyrillicDetector implements EncodingDetector {
 
     @Override
     public Optional<DetectionResult> detect(byte[] sample) {
-        if (Utf8Detector.isAscii(sample) || highByteShare(sample) < 0.3) {
+        if (Utf8Detector.isAscii(sample) || groupedHighBytes(sample) < 0.5) {
             return Optional.empty();
         }
         Charset best = null;
@@ -48,17 +48,21 @@ public class CyrillicDetector implements EncodingDetector {
         return Optional.of(new DetectionResult(best, 0, "Cyrillic"));
     }
 
-    private double highByteShare(byte[] sample) {
+    private double groupedHighBytes(byte[] sample) {
         int high = 0;
-        int latin = 0;
-        for (byte b : sample) {
-            if (b < 0) {
-                high++;
-            } else if (Character.isLetter((char) b)) {
-                latin++;
+        int grouped = 0;
+        for (int i = 0; i < sample.length; i++) {
+            if (sample[i] >= 0) {
+                continue;
+            }
+            high++;
+            boolean left = i > 0 && sample[i - 1] < 0;
+            boolean right = i + 1 < sample.length && sample[i + 1] < 0;
+            if (left || right) {
+                grouped++;
             }
         }
-        return (double) high / (high + latin);
+        return (double) grouped / high;
     }
 
     double score(byte[] sample, Charset charset) {

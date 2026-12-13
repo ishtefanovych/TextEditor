@@ -18,9 +18,13 @@ import ua.kpi.textedit.storage.StorageService;
 import ua.kpi.textedit.ui.MainWindow;
 import ua.kpi.textedit.ui.UiStrings;
 
+import javax.swing.JDialog;
+import javax.swing.JFrame;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
+import javax.swing.plaf.metal.MetalLookAndFeel;
+import javax.swing.plaf.metal.OceanTheme;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,10 +38,7 @@ public class Main {
         Locale.setDefault(Locale.of("uk", "UA"));
         AppLog.init(AppPaths.dataDir());
         Thread.setDefaultUncaughtExceptionHandler((thread, e) -> showUnexpected(e));
-        try {
-            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-        } catch (Exception ignored) {
-        }
+        installLookAndFeel();
         UiStrings.install();
 
         EventBus bus = new EventBus();
@@ -88,6 +89,21 @@ public class Main {
                 window.files().newDocument();
             }
         });
+    }
+
+    private static void installLookAndFeel() {
+        System.setProperty("swing.plaf.metal.controlFont", "Dialog-PLAIN-13");
+        System.setProperty("swing.plaf.metal.userFont", "Dialog-PLAIN-13");
+        System.setProperty("swing.plaf.metal.systemFont", "Dialog-PLAIN-13");
+        System.setProperty("swing.plaf.metal.smallFont", "Dialog-PLAIN-12");
+        UIManager.put("swing.boldMetal", Boolean.FALSE);
+        try {
+            MetalLookAndFeel.setCurrentTheme(new OceanTheme());
+            UIManager.setLookAndFeel(new MetalLookAndFeel());
+        } catch (Exception ignored) {
+        }
+        JFrame.setDefaultLookAndFeelDecorated(true);
+        JDialog.setDefaultLookAndFeelDecorated(true);
     }
 
     private static void showUnexpected(Throwable e) {

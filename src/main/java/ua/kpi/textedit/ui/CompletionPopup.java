@@ -102,10 +102,14 @@ public class CompletionPopup {
             JLabel label = (JLabel) super.getListCellRendererComponent(list, value, index, selected, focused);
             Suggestion s = (Suggestion) value;
             String detail = s.detail() == null || s.detail().isEmpty() ? s.kind().title() : s.detail();
-            String color = selected ? "#dddddd" : "#808080";
+            String color = selected && isDark(list.getSelectionBackground()) ? "#dddddd" : "#707070";
             label.setText("<html><b>" + escape(s.label()) + "</b>&nbsp;&nbsp;<font color='" + color + "'>"
                     + escape(detail) + "</font></html>");
             return label;
+        }
+
+        private static boolean isDark(java.awt.Color c) {
+            return (c.getRed() * 299 + c.getGreen() * 587 + c.getBlue() * 114) / 1000 < 128;
         }
 
         private static String escape(String text) {

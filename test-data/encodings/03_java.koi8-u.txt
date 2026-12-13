@@ -1,0 +1,31 @@
+package ua.kpi.demo;
+
+import java.util.ArrayList;
+import java.util.List;
+
+// Простий обл╕к студент╕в групи
+public class Group {
+
+    private final String name;
+    private final List<String> students = new ArrayList<>();
+
+    public Group(String name) {
+        this.name = name;
+    }
+
+    // Дода╓ студента, якщо його ще нема╓ у списку
+    public void add(String student) {
+        if (!students.contains(student)) {
+            students.add(student);
+        }
+    }
+
+    public int size() {
+        return students.size();
+    }
+
+    @Override
+    public String toString() {
+        return "Група " + name + ": " + students.size() + " студент╕в";
+    }
+}
