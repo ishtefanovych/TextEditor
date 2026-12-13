@@ -6,6 +6,8 @@ import ua.kpi.textedit.document.DocumentService;
 import ua.kpi.textedit.editing.EditService;
 import ua.kpi.textedit.encoding.EncodingService;
 import ua.kpi.textedit.macro.MacroService;
+import ua.kpi.textedit.snippet.CompletionService;
+import ua.kpi.textedit.snippet.SnippetService;
 import ua.kpi.textedit.storage.StorageService;
 import ua.kpi.textedit.ui.MainWindow;
 
@@ -33,7 +35,10 @@ public class Main {
             registry.register(encodings);
             registry.register(new DocumentService(encodings, bus));
             registry.register(edits);
+            SnippetService snippets = new SnippetService(storage);
             registry.register(new MacroService(storage, edits, bus));
+            registry.register(snippets);
+            registry.register(new CompletionService(snippets));
             registry.startAll();
         } catch (RuntimeException e) {
             JOptionPane.showMessageDialog(null,

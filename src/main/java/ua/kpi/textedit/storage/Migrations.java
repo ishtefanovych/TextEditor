@@ -51,9 +51,27 @@ public final class Migrations {
             )"""
     );
 
-    public static final List<List<String>> ALL = List.of(V1);
+
+    private static final List<String> V2 = List.of(
+            snippet("psvm", "public static void main(String[] args) {\n\t$0\n}", "Метод main"),
+            snippet("sout", "System.out.println($0);", "Вивід у консоль"),
+            snippet("fori", "for (int i = 0; i < ${1:n}; i++) {\n\t$0\n}", "Цикл з лічильником"),
+            snippet("iter", "for (${1:String} ${2:item} : ${3:items}) {\n\t$0\n}", "Цикл for-each"),
+            snippet("ifn", "if (${1:value} == null) {\n\t$0\n}", "Перевірка на null"),
+            snippet("try", "try {\n\t$0\n} catch (${1:Exception} e) {\n\te.printStackTrace();\n}", "Блок try-catch"),
+            snippet("cls", "public class ${FILE} {\n\n\t$0\n}", "Клас з назвою файлу"),
+            snippet("todo", "// TODO ${DATE}: $0", "Коментар TODO з датою")
+    );
+
+    public static final List<List<String>> ALL = List.of(V1, V2);
 
     private Migrations() {
+    }
+
+    private static String snippet(String abbreviation, String template, String description) {
+        return "INSERT INTO Snippets(abbreviation, template, description, language) VALUES ('"
+                + abbreviation + "', '" + template + "', '"
+                + description + "', 'java')";
     }
 
     public static int latestVersion() {

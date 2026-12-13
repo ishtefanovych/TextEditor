@@ -19,6 +19,7 @@ public class EditorTab extends JPanel {
 
     private final Document document;
     private final JTextArea textArea;
+    private SnippetSupport snippetSupport;
 
     public EditorTab(Document document) {
         super(new BorderLayout());
@@ -57,6 +58,14 @@ public class EditorTab extends JPanel {
         public void setSelectionVisible(boolean visible) {
             super.setSelectionVisible(true);
         }
+    }
+
+    public SnippetSupport snippetSupport() {
+        return snippetSupport;
+    }
+
+    public void setSnippetSupport(SnippetSupport snippetSupport) {
+        this.snippetSupport = snippetSupport;
     }
 
     public Document document() {

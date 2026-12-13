@@ -13,6 +13,8 @@ import ua.kpi.textedit.encoding.BomDetector;
 import ua.kpi.textedit.encoding.EncodingService;
 import ua.kpi.textedit.macro.MacroEvents;
 import ua.kpi.textedit.macro.MacroService;
+import ua.kpi.textedit.snippet.CompletionService;
+import ua.kpi.textedit.snippet.SnippetService;
 
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JFrame;
@@ -48,6 +50,8 @@ public class MainWindow extends JFrame {
     private final FindReplaceDialog findDialog;
     private final MacroService macros;
     private final MacroActions macroActions;
+    private final SnippetService snippets;
+    private final CompletionService completion;
     private final JMenuItem recordItem = new JMenuItem("Почати запис");
     private final JMenuItem undoItem = new JMenuItem("Скасувати");
     private final JMenuItem redoItem = new JMenuItem("Повторити");
@@ -66,6 +70,8 @@ public class MainWindow extends JFrame {
         this.findDialog = new FindReplaceDialog(this, edits);
         this.macros = registry.get(MacroService.class);
         this.macroActions = new MacroActions(this, macros);
+        this.snippets = registry.get(SnippetService.class);
+        this.completion = registry.get(CompletionService.class);
 
         setJMenuBar(createMenuBar());
         add(tabs, BorderLayout.CENTER);
@@ -156,16 +162,18 @@ public class MainWindow extends JFrame {
         macroMenu.addSeparator();
         macroMenu.add(item("Керування макросами...", 0, 0, macroActions::manage));
 
-        JMenu snippets = new JMenu("Сніпети");
-        snippets.add(stub("Підказки", KeyEvent.VK_SPACE, CTRL));
-        snippets.add(stub("Керування сніпетами...", 0, 0));
+        JMenu snippetMenu = new JMenu("Сніпети");
+        snippetMenu.add(item("Підказки", KeyEvent.VK_SPACE, CTRL,
+                () -> withTab(t -> t.snippetSupport().showCompletion())));
+        snippetMenu.add(item("Керування сніпетами...", 0, 0,
+                () -> new SnippetManagerDialog(this, snippets).setVisible(true)));
 
         JMenu settings = new JMenu("Налаштування");
         settings.add(stub("Параметри...", 0, 0));
 
         JMenu help = new JMenu("Довідка");
         help.add(item("Про програму", 0, 0, () -> JOptionPane.showMessageDialog(this,
-                "TextEdit 0.4\nТекстовий редактор з підтримкою кодувань,\nмакросів, сніпетів і підсвічування Java.",
+                "TextEdit 0.5\nТекстовий редактор з підтримкою кодувань,\nмакросів, сніпетів і підсвічування Java.",
                 "Про програму", JOptionPane.INFORMATION_MESSAGE)));
 
         bar.add(file);
@@ -173,7 +181,7 @@ public class MainWindow extends JFrame {
         bar.add(encoding);
         bar.add(navigation);
         bar.add(macroMenu);
-        bar.add(snippets);
+        bar.add(snippetMenu);
         bar.add(settings);
         bar.add(help);
         return bar;
@@ -247,6 +255,7 @@ public class MainWindow extends JFrame {
         edits.attach(document);
         EditorTab tab = new EditorTab(document);
         MacroRecorder.install(tab.textArea(), macros);
+        tab.setSnippetSupport(new SnippetSupport(tab, snippets, completion, edits, macros, statusBar::setMessage));
         tab.textArea().addCaretListener(e -> updatePosition());
         document.content().addDocumentListener(new DocumentListener() {
             @Override
