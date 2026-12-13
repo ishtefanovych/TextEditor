@@ -14,17 +14,22 @@ import ua.kpi.textedit.editing.EditService;
 import ua.kpi.textedit.editing.HistoryManager;
 import ua.kpi.textedit.encoding.BomDetector;
 import ua.kpi.textedit.encoding.EncodingService;
+import ua.kpi.textedit.highlight.HighlightEvents;
+import ua.kpi.textedit.highlight.HighlightService;
+import ua.kpi.textedit.highlight.HighlightStrategy;
 import ua.kpi.textedit.macro.MacroEvents;
 import ua.kpi.textedit.macro.MacroService;
 import ua.kpi.textedit.snippet.CompletionService;
 import ua.kpi.textedit.snippet.SnippetService;
 
+import javax.swing.ButtonGroup;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JFrame;
 import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
+import javax.swing.JRadioButtonMenuItem;
 import javax.swing.JTabbedPane;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
@@ -57,6 +62,9 @@ public class MainWindow extends JFrame {
     private final CompletionService completion;
     private final BookmarkService bookmarks;
     private final NavigationService navigation;
+    private final HighlightService highlight;
+    private final JMenu syntaxMenu = new JMenu("Синтаксис");
+    private final ButtonGroup syntaxGroup = new ButtonGroup();
     private final JMenuItem recordItem = new JMenuItem("Почати запис");
     private final JMenuItem undoItem = new JMenuItem("Скасувати");
     private final JMenuItem redoItem = new JMenuItem("Повторити");
@@ -79,6 +87,7 @@ public class MainWindow extends JFrame {
         this.completion = registry.get(CompletionService.class);
         this.bookmarks = registry.get(BookmarkService.class);
         this.navigation = registry.get(NavigationService.class);
+        this.highlight = registry.get(HighlightService.class);
 
         setJMenuBar(createMenuBar());
         add(tabs, BorderLayout.CENTER);
@@ -107,6 +116,14 @@ public class MainWindow extends JFrame {
                     tab.repaintGutter();
                 }
             }
+        }));
+        bus.subscribe(HighlightEvents.Changed.class, e -> SwingUtilities.invokeLater(() -> {
+            for (EditorTab tab : editorTabs()) {
+                if (tab.document() == e.document()) {
+                    tab.textArea().repaint();
+                }
+            }
+            updateStatus();
         }));
         bus.subscribe(MacroEvents.RecordingChanged.class, e -> SwingUtilities.invokeLater(() -> {
             statusBar.setRecording(e.recording());
@@ -186,11 +203,22 @@ public class MainWindow extends JFrame {
                 () -> new SnippetManagerDialog(this, snippets).setVisible(true)));
 
         JMenu settings = new JMenu("Налаштування");
+        JCheckBoxMenuItem highlightItem = new JCheckBoxMenuItem("Підсвічування синтаксису", true);
+        highlightItem.addActionListener(e -> highlight.setEnabled(highlightItem.isSelected()));
+        for (HighlightStrategy strategy : highlight.strategies()) {
+            JRadioButtonMenuItem radio = new JRadioButtonMenuItem(strategy.name());
+            radio.addActionListener(e -> withTab(t -> highlight.setStrategy(t.document(), strategy)));
+            syntaxGroup.add(radio);
+            syntaxMenu.add(radio);
+        }
+        settings.add(highlightItem);
+        settings.add(syntaxMenu);
+        settings.addSeparator();
         settings.add(stub("Параметри...", 0, 0));
 
         JMenu help = new JMenu("Довідка");
         help.add(item("Про програму", 0, 0, () -> JOptionPane.showMessageDialog(this,
-                "TextEdit 0.6\nТекстовий редактор з підтримкою кодувань,\nмакросів, сніпетів і підсвічування Java.",
+                "TextEdit 0.7\nТекстовий редактор з підтримкою кодувань,\nмакросів, сніпетів і підсвічування Java.",
                 "Про програму", JOptionPane.INFORMATION_MESSAGE)));
 
         bar.add(file);
@@ -291,6 +319,8 @@ public class MainWindow extends JFrame {
         MacroRecorder.install(tab.textArea(), macros);
         tab.setSnippetSupport(new SnippetSupport(tab, snippets, completion, edits, macros, statusBar::setMessage));
         bookmarks.attach(document);
+        highlight.attach(document);
+        tab.textArea().setTokenSource(line -> highlight.tokens(document, line));
         tab.setGutter(new LineGutter(tab.textArea(), line -> bookmarks.has(document, line),
                 line -> bookmarks.toggle(document, line)));
         tab.textArea().addCaretListener(e -> updatePosition());
@@ -366,6 +396,7 @@ public class MainWindow extends JFrame {
         boolean hasTab = tab != null;
         reopenMenu.setEnabled(hasTab && tab.document().path() != null);
         convertMenu.setEnabled(hasTab);
+        syntaxMenu.setEnabled(hasTab);
         updateEditMenu();
         if (!hasTab) {
             setTitle("TextEdit");
@@ -378,6 +409,12 @@ public class MainWindow extends JFrame {
         statusBar.setEncoding(document.charset().name() + (document.hasBom() ? " BOM" : ""));
         statusBar.setLineEnding(document.lineEnding().name());
         bomItem.setEnabled(BomDetector.supportsBom(document.charset()));
+        String language = highlight.strategy(document).name();
+        statusBar.setLanguage(language);
+        for (int i = 0; i < syntaxMenu.getItemCount(); i++) {
+            JMenuItem radio = syntaxMenu.getItem(i);
+            radio.setSelected(radio.getText().equals(language));
+        }
         bomItem.setSelected(document.hasBom());
         updatePosition();
     }

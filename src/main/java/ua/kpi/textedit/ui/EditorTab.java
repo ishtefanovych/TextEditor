@@ -5,9 +5,10 @@ import ua.kpi.textedit.document.Document;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import javax.swing.JTextArea;
 import javax.swing.KeyStroke;
 import javax.swing.UIManager;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.DefaultCaret;
 import java.awt.BorderLayout;
@@ -20,18 +21,33 @@ import java.awt.geom.Rectangle2D;
 public class EditorTab extends JPanel {
 
     private final Document document;
-    private final JTextArea textArea;
+    private final CodeArea textArea;
     private final JScrollPane scrollPane;
     private SnippetSupport snippetSupport;
 
     public EditorTab(Document document) {
         super(new BorderLayout());
         this.document = document;
-        textArea = new JTextArea(document.content());
+        textArea = new CodeArea(document.content());
         textArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 14));
         textArea.setTabSize(4);
         textArea.setCaret(new KeepSelectionCaret());
         textArea.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_H, InputEvent.CTRL_DOWN_MASK), "none");
+        document.content().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                textArea.repaint();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                textArea.repaint();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+            }
+        });
         scrollPane = new JScrollPane(textArea);
         add(scrollPane, BorderLayout.CENTER);
     }
@@ -106,7 +122,7 @@ public class EditorTab extends JPanel {
         return document;
     }
 
-    public JTextArea textArea() {
+    public CodeArea textArea() {
         return textArea;
     }
 

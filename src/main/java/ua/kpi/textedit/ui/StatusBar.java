@@ -16,6 +16,7 @@ public class StatusBar extends JPanel {
     private final JLabel position = new JLabel();
     private final JLabel encoding = new JLabel();
     private final JLabel lineEnding = new JLabel();
+    private final JLabel language = new JLabel();
     private final JLabel recording = new JLabel("● Запис макросу");
 
     public StatusBar() {
@@ -31,6 +32,8 @@ public class StatusBar extends JPanel {
         right.add(encoding);
         right.add(separator());
         right.add(lineEnding);
+        right.add(separator());
+        right.add(language);
 
         add(message, BorderLayout.CENTER);
         add(right, BorderLayout.EAST);
@@ -66,7 +69,12 @@ public class StatusBar extends JPanel {
         this.recording.setVisible(recording);
     }
 
+    public void setLanguage(String name) {
+        language.setText(name);
+    }
+
     public void clearDocumentInfo() {
+        language.setText(" ");
         position.setText(" ");
         encoding.setText(" ");
         lineEnding.setText(" ");
