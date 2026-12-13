@@ -1,5 +1,7 @@
 package ua.kpi.textedit.app;
 
+import ua.kpi.textedit.bookmark.BookmarkService;
+import ua.kpi.textedit.bookmark.NavigationService;
 import ua.kpi.textedit.core.ServiceRegistry;
 import ua.kpi.textedit.core.event.EventBus;
 import ua.kpi.textedit.document.DocumentService;
@@ -39,6 +41,8 @@ public class Main {
             registry.register(new MacroService(storage, edits, bus));
             registry.register(snippets);
             registry.register(new CompletionService(snippets));
+            registry.register(new BookmarkService(storage, bus));
+            registry.register(new NavigationService());
             registry.startAll();
         } catch (RuntimeException e) {
             JOptionPane.showMessageDialog(null,

@@ -2,6 +2,7 @@ package ua.kpi.textedit.ui;
 
 import ua.kpi.textedit.document.Document;
 
+import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
@@ -11,6 +12,7 @@ import javax.swing.text.BadLocationException;
 import javax.swing.text.DefaultCaret;
 import java.awt.BorderLayout;
 import java.awt.Font;
+import java.awt.Rectangle;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.geom.Rectangle2D;
@@ -19,6 +21,7 @@ public class EditorTab extends JPanel {
 
     private final Document document;
     private final JTextArea textArea;
+    private final JScrollPane scrollPane;
     private SnippetSupport snippetSupport;
 
     public EditorTab(Document document) {
@@ -29,7 +32,8 @@ public class EditorTab extends JPanel {
         textArea.setTabSize(4);
         textArea.setCaret(new KeepSelectionCaret());
         textArea.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_H, InputEvent.CTRL_DOWN_MASK), "none");
-        add(new JScrollPane(textArea), BorderLayout.CENTER);
+        scrollPane = new JScrollPane(textArea);
+        add(scrollPane, BorderLayout.CENTER);
     }
 
     public void selectRange(int start, int end) {
@@ -41,6 +45,36 @@ public class EditorTab extends JPanel {
             }
         } catch (BadLocationException ignored) {
         }
+    }
+
+    public void setGutter(JComponent gutter) {
+        scrollPane.setRowHeaderView(gutter);
+    }
+
+    public void repaintGutter() {
+        if (scrollPane.getRowHeader() != null && scrollPane.getRowHeader().getView() != null) {
+            scrollPane.getRowHeader().getView().repaint();
+        }
+    }
+
+    public void goToLine(int line) {
+        goToOffset(document.content().getDefaultRootElement().getElement(line).getStartOffset());
+    }
+
+    public void goToOffset(int offset) {
+        moveCaret(offset);
+        try {
+            Rectangle2D at = textArea.modelToView2D(textArea.getCaretPosition());
+            if (at != null) {
+                int visible = scrollPane.getViewport().getExtentSize().height;
+                Rectangle target = at.getBounds();
+                target.y = Math.max(0, target.y - visible / 2);
+                target.height = visible;
+                textArea.scrollRectToVisible(target);
+            }
+        } catch (BadLocationException ignored) {
+        }
+        textArea.requestFocusInWindow();
     }
 
     public void moveCaret(int offset) {

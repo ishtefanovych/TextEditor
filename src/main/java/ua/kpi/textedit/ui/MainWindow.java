@@ -1,5 +1,8 @@
 package ua.kpi.textedit.ui;
 
+import ua.kpi.textedit.bookmark.BookmarkEvents;
+import ua.kpi.textedit.bookmark.BookmarkService;
+import ua.kpi.textedit.bookmark.NavigationService;
 import ua.kpi.textedit.core.ServiceRegistry;
 import ua.kpi.textedit.core.event.ErrorOccurred;
 import ua.kpi.textedit.core.event.EventBus;
@@ -52,6 +55,8 @@ public class MainWindow extends JFrame {
     private final MacroActions macroActions;
     private final SnippetService snippets;
     private final CompletionService completion;
+    private final BookmarkService bookmarks;
+    private final NavigationService navigation;
     private final JMenuItem recordItem = new JMenuItem("Почати запис");
     private final JMenuItem undoItem = new JMenuItem("Скасувати");
     private final JMenuItem redoItem = new JMenuItem("Повторити");
@@ -72,6 +77,8 @@ public class MainWindow extends JFrame {
         this.macroActions = new MacroActions(this, macros);
         this.snippets = registry.get(SnippetService.class);
         this.completion = registry.get(CompletionService.class);
+        this.bookmarks = registry.get(BookmarkService.class);
+        this.navigation = registry.get(NavigationService.class);
 
         setJMenuBar(createMenuBar());
         add(tabs, BorderLayout.CENTER);
@@ -94,6 +101,13 @@ public class MainWindow extends JFrame {
         bus.subscribe(DocumentEvents.EncodingChanged.class, e -> SwingUtilities.invokeLater(this::refreshTabs));
         bus.subscribe(DocumentEvents.Reloaded.class, e -> SwingUtilities.invokeLater(this::refreshTabs));
         bus.subscribe(EditEvents.HistoryChanged.class, e -> SwingUtilities.invokeLater(this::updateEditMenu));
+        bus.subscribe(BookmarkEvents.Changed.class, e -> SwingUtilities.invokeLater(() -> {
+            for (EditorTab tab : editorTabs()) {
+                if (tab.document() == e.document()) {
+                    tab.repaintGutter();
+                }
+            }
+        }));
         bus.subscribe(MacroEvents.RecordingChanged.class, e -> SwingUtilities.invokeLater(() -> {
             statusBar.setRecording(e.recording());
             recordItem.setText(e.recording() ? "Зупинити запис" : "Почати запис");
@@ -145,13 +159,16 @@ public class MainWindow extends JFrame {
         encoding.addSeparator();
         encoding.add(bomItem);
 
-        JMenu navigation = new JMenu("Навігація");
-        navigation.add(stub("Перейти на рядок / сторінку...", KeyEvent.VK_G, CTRL));
-        navigation.addSeparator();
-        navigation.add(stub("Додати / зняти закладку", KeyEvent.VK_F2, CTRL));
-        navigation.add(stub("Наступна закладка", KeyEvent.VK_F2, 0));
-        navigation.add(stub("Попередня закладка", KeyEvent.VK_F2, SHIFT));
-        navigation.add(stub("Список закладок...", 0, 0));
+        JMenu navigationMenu = new JMenu("Навігація");
+        navigationMenu.add(item("Перейти на рядок / сторінку...", KeyEvent.VK_G, CTRL,
+                () -> withTab(t -> new GoToDialog(this, t, navigation).setVisible(true))));
+        navigationMenu.addSeparator();
+        navigationMenu.add(item("Додати / зняти закладку", KeyEvent.VK_F2, CTRL, () -> withTab(this::toggleBookmark)));
+        navigationMenu.add(item("Наступна закладка", KeyEvent.VK_F2, 0, () -> withTab(t -> jumpToBookmark(t, true))));
+        navigationMenu.add(item("Попередня закладка", KeyEvent.VK_F2, SHIFT, () -> withTab(t -> jumpToBookmark(t, false))));
+        navigationMenu.add(item("Список закладок...", 0, 0,
+                () -> withTab(t -> new BookmarksDialog(this, t, bookmarks).setVisible(true))));
+        navigationMenu.add(item("Видалити всі закладки", 0, 0, () -> withTab(t -> bookmarks.clear(t.document()))));
 
         JMenu macroMenu = new JMenu("Макроси");
         recordItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_R, CTRL | SHIFT));
@@ -173,13 +190,13 @@ public class MainWindow extends JFrame {
 
         JMenu help = new JMenu("Довідка");
         help.add(item("Про програму", 0, 0, () -> JOptionPane.showMessageDialog(this,
-                "TextEdit 0.5\nТекстовий редактор з підтримкою кодувань,\nмакросів, сніпетів і підсвічування Java.",
+                "TextEdit 0.6\nТекстовий редактор з підтримкою кодувань,\nмакросів, сніпетів і підсвічування Java.",
                 "Про програму", JOptionPane.INFORMATION_MESSAGE)));
 
         bar.add(file);
         bar.add(edit);
         bar.add(encoding);
-        bar.add(navigation);
+        bar.add(navigationMenu);
         bar.add(macroMenu);
         bar.add(snippetMenu);
         bar.add(settings);
@@ -230,6 +247,23 @@ public class MainWindow extends JFrame {
         });
     }
 
+    private void toggleBookmark(EditorTab tab) {
+        int line = tab.caretLine() - 1;
+        boolean added = bookmarks.toggle(tab.document(), line);
+        statusBar.setMessage((added ? "Закладку додано: рядок " : "Закладку знято: рядок ") + (line + 1));
+    }
+
+    private void jumpToBookmark(EditorTab tab, boolean forward) {
+        int line = tab.caretLine() - 1;
+        Integer target = forward ? bookmarks.next(tab.document(), line) : bookmarks.previous(tab.document(), line);
+        if (target == null) {
+            statusBar.setMessage("Закладок немає. Ctrl+F2 — додати закладку");
+            return;
+        }
+        tab.goToLine(target);
+        statusBar.setMessage("Закладка: рядок " + (target + 1));
+    }
+
     private void findAgain(boolean forward) {
         if (!findDialog.hasQuery()) {
             withTab(t -> findDialog.open(false));
@@ -256,6 +290,9 @@ public class MainWindow extends JFrame {
         EditorTab tab = new EditorTab(document);
         MacroRecorder.install(tab.textArea(), macros);
         tab.setSnippetSupport(new SnippetSupport(tab, snippets, completion, edits, macros, statusBar::setMessage));
+        bookmarks.attach(document);
+        tab.setGutter(new LineGutter(tab.textArea(), line -> bookmarks.has(document, line),
+                line -> bookmarks.toggle(document, line)));
         tab.textArea().addCaretListener(e -> updatePosition());
         document.content().addDocumentListener(new DocumentListener() {
             @Override
@@ -348,7 +385,7 @@ public class MainWindow extends JFrame {
     private void updatePosition() {
         EditorTab tab = currentTab();
         if (tab != null) {
-            statusBar.setPosition(tab.caretLine(), tab.caretColumn());
+            statusBar.setPosition(tab.caretLine(), tab.caretColumn(), navigation.pageOfLine(tab.caretLine() - 1));
         }
     }
 

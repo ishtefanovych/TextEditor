@@ -35,7 +35,7 @@ public class StatusBar extends JPanel {
         add(message, BorderLayout.CENTER);
         add(right, BorderLayout.EAST);
 
-        setPosition(1, 1);
+        setPosition(1, 1, 1);
         setEncoding("UTF-8");
         setLineEnding("CRLF");
     }
@@ -50,8 +50,8 @@ public class StatusBar extends JPanel {
         message.setText(text == null || text.isEmpty() ? " " : text);
     }
 
-    public void setPosition(int line, int column) {
-        position.setText("Рядок " + line + ", стовпець " + column);
+    public void setPosition(int line, int column, int page) {
+        position.setText("Рядок " + line + ", стовпець " + column + ", стор. " + page);
     }
 
     public void setEncoding(String name) {
