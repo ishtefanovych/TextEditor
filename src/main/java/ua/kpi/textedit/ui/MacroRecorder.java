@@ -31,7 +31,8 @@ public final class MacroRecorder {
             Map.entry(DefaultEditorKit.beginAction, MacroAction.DOC_START),
             Map.entry(DefaultEditorKit.endAction, MacroAction.DOC_END),
             Map.entry(DefaultEditorKit.deletePrevCharAction, MacroAction.DELETE_BACKWARD),
-            Map.entry(DefaultEditorKit.deleteNextCharAction, MacroAction.DELETE_FORWARD));
+            Map.entry(DefaultEditorKit.deleteNextCharAction, MacroAction.DELETE_FORWARD),
+            Map.entry(DefaultEditorKit.insertBreakAction, MacroAction.NEW_LINE));
 
     private MacroRecorder() {
     }
@@ -48,7 +49,6 @@ public final class MacroRecorder {
                 }));
             }
         }
-        wrapText(map, DefaultEditorKit.insertBreakAction, "\n", macros);
         wrapText(map, DefaultEditorKit.insertTabAction, "\t", macros);
 
         Action paste = map.get(DefaultEditorKit.pasteAction);

@@ -26,6 +26,7 @@ import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 public class SnippetSupport {
@@ -39,6 +40,7 @@ public class SnippetSupport {
     private final EditService edits;
     private final MacroService macros;
     private final Consumer<String> status;
+    private final BooleanSupplier autoPopup;
     private final CompletionPopup popup = new CompletionPopup(this::acceptSuggestion);
 
     private final List<Position> stopStarts = new ArrayList<>();
@@ -47,9 +49,11 @@ public class SnippetSupport {
     private int stopIndex = -1;
 
     public SnippetSupport(EditorTab tab, SnippetService snippets, CompletionService completion,
-                          EditService edits, MacroService macros, Consumer<String> status) {
+                          EditService edits, MacroService macros, Consumer<String> status,
+                          BooleanSupplier autoPopup) {
         this.tab = tab;
         this.status = status;
+        this.autoPopup = autoPopup;
         this.area = tab.textArea();
         this.snippets = snippets;
         this.completion = completion;
@@ -122,7 +126,7 @@ public class SnippetSupport {
         tab.document().content().addDocumentListener(new DocumentListener() {
             @Override
             public void insertUpdate(DocumentEvent e) {
-                if (e.getLength() == 1 && area.isFocusOwner() && !macros.isRecording()) {
+                if (e.getLength() == 1 && area.isFocusOwner() && !macros.isRecording() && autoPopup.getAsBoolean()) {
                     SwingUtilities.invokeLater(() -> refresh(true));
                 }
             }

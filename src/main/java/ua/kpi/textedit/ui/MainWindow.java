@@ -1,5 +1,6 @@
 package ua.kpi.textedit.ui;
 
+import ua.kpi.textedit.app.AppLog;
 import ua.kpi.textedit.bookmark.BookmarkEvents;
 import ua.kpi.textedit.bookmark.BookmarkService;
 import ua.kpi.textedit.bookmark.NavigationService;
@@ -20,7 +21,10 @@ import ua.kpi.textedit.highlight.HighlightStrategy;
 import ua.kpi.textedit.macro.MacroEvents;
 import ua.kpi.textedit.macro.MacroService;
 import ua.kpi.textedit.snippet.CompletionService;
+import ua.kpi.textedit.settings.RecentFilesService;
+import ua.kpi.textedit.settings.SettingsService;
 import ua.kpi.textedit.snippet.SnippetService;
+import ua.kpi.textedit.storage.StorageException;
 
 import javax.swing.ButtonGroup;
 import javax.swing.JCheckBoxMenuItem;
@@ -35,13 +39,20 @@ import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.event.MenuEvent;
+import javax.swing.event.MenuListener;
 import java.awt.BorderLayout;
+import java.awt.Font;
+import java.awt.GraphicsEnvironment;
+import java.awt.Rectangle;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.nio.charset.Charset;
+import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -73,13 +84,18 @@ public class MainWindow extends JFrame {
     private final JMenu reopenMenu = new JMenu("Перевідкрити в кодуванні");
     private final JMenu convertMenu = new JMenu("Перетворити на кодування");
     private final JCheckBoxMenuItem bomItem = new JCheckBoxMenuItem("Зберігати з BOM");
+    private final JMenu recentMenu = new JMenu("Недавні файли");
+    private final SettingsService settings;
+    private final RecentFilesService recent;
 
     public MainWindow(ServiceRegistry registry, EventBus bus) {
         super("TextEdit");
         this.registry = registry;
         this.encodings = registry.get(EncodingService.class);
         this.edits = registry.get(EditService.class);
-        this.files = new FileActions(this, registry.get(DocumentService.class));
+        this.settings = registry.get(SettingsService.class);
+        this.recent = registry.get(RecentFilesService.class);
+        this.files = new FileActions(this, registry.get(DocumentService.class), settings);
         this.findDialog = new FindReplaceDialog(this, edits);
         this.macros = registry.get(MacroService.class);
         this.macroActions = new MacroActions(this, macros);
@@ -125,14 +141,113 @@ public class MainWindow extends JFrame {
             }
             updateStatus();
         }));
+        bus.subscribe(SettingsService.Changed.class, e -> SwingUtilities.invokeLater(this::applySettings));
         bus.subscribe(MacroEvents.RecordingChanged.class, e -> SwingUtilities.invokeLater(() -> {
             statusBar.setRecording(e.recording());
             recordItem.setText(e.recording() ? "Зупинити запис" : "Почати запис");
         }));
 
+        restoreBounds();
+        applySettings();
+    }
+
+    private Font editorFont() {
+        return new Font(settings.fontFamily(), Font.PLAIN, settings.fontSize());
+    }
+
+    private void applySettings() {
+        Font font = editorFont();
+        for (EditorTab tab : editorTabs()) {
+            tab.applySettings(font, settings.tabSize());
+        }
+        navigation.setLinesPerPage(settings.pageLines());
+        if (highlight.isEnabled() != settings.highlight()) {
+            highlight.setEnabled(settings.highlight());
+        }
+        updateStatus();
+    }
+
+    private void restoreBounds() {
         setSize(1000, 700);
         setLocationRelativeTo(null);
-        updateStatus();
+        String[] parts = settings.getString(SettingsService.WINDOW_BOUNDS, "").split(",");
+        if (parts.length == 4) {
+            try {
+                Rectangle bounds = new Rectangle(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]),
+                        Integer.parseInt(parts[2]), Integer.parseInt(parts[3]));
+                Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+                if (bounds.width >= 400 && bounds.height >= 300 && screen.intersects(bounds)) {
+                    setBounds(bounds);
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        if (settings.getBoolean(SettingsService.WINDOW_MAXIMIZED, false)) {
+            setExtendedState(MAXIMIZED_BOTH);
+        }
+    }
+
+    private void saveSession(List<Path> openFiles, int active) {
+        try {
+            boolean maximized = (getExtendedState() & MAXIMIZED_BOTH) == MAXIMIZED_BOTH;
+            settings.set(SettingsService.WINDOW_MAXIMIZED, maximized);
+            if (!maximized) {
+                Rectangle b = getBounds();
+                settings.set(SettingsService.WINDOW_BOUNDS, b.x + "," + b.y + "," + b.width + "," + b.height);
+            }
+            StringBuilder paths = new StringBuilder();
+            for (Path path : openFiles) {
+                paths.append(path).append('\n');
+            }
+            settings.set(SettingsService.SESSION_FILES, paths.toString());
+            settings.set(SettingsService.SESSION_ACTIVE, active);
+        } catch (StorageException e) {
+            AppLog.error("Не вдалося зберегти сеанс", e);
+        }
+    }
+
+    public List<Path> sessionFiles() {
+        List<Path> paths = new ArrayList<>();
+        for (String line : settings.getString(SettingsService.SESSION_FILES, "").split("\n")) {
+            if (!line.isBlank() && Files.isRegularFile(Path.of(line))) {
+                paths.add(Path.of(line));
+            }
+        }
+        return paths;
+    }
+
+    public int sessionActive() {
+        return settings.getInt(SettingsService.SESSION_ACTIVE, 0, 0, 1000);
+    }
+
+    private void rebuildRecentMenu() {
+        recentMenu.removeAll();
+        List<Path> paths = recent.list();
+        if (paths.isEmpty()) {
+            JMenuItem empty = new JMenuItem("(порожньо)");
+            empty.setEnabled(false);
+            recentMenu.add(empty);
+            return;
+        }
+        int number = 1;
+        for (Path path : paths) {
+            String parent = path.getParent() != null ? path.getParent().toString() : "";
+            JMenuItem item = item(number++ + ". " + path.getFileName() + "   —   " + parent, 0, 0, () -> openRecent(path));
+            item.setToolTipText(path.toString());
+            recentMenu.add(item);
+        }
+        recentMenu.addSeparator();
+        recentMenu.add(item("Очистити список", 0, 0, recent::clear));
+    }
+
+    private void openRecent(Path path) {
+        if (!Files.isRegularFile(path)) {
+            JOptionPane.showMessageDialog(this, "Файл не знайдено:\n" + path + "\nЙого буде прибрано зі списку.",
+                    "Недавні файли", JOptionPane.WARNING_MESSAGE);
+            recent.remove(path);
+            return;
+        }
+        files.openPath(path);
     }
 
     private JMenuBar createMenuBar() {
@@ -141,6 +256,22 @@ public class MainWindow extends JFrame {
         JMenu file = new JMenu("Файл");
         file.add(item("Новий", KeyEvent.VK_N, CTRL, files::newDocument));
         file.add(item("Відкрити...", KeyEvent.VK_O, CTRL, files::open));
+        recentMenu.addMenuListener(new MenuListener() {
+            @Override
+            public void menuSelected(MenuEvent e) {
+                rebuildRecentMenu();
+            }
+
+            @Override
+            public void menuDeselected(MenuEvent e) {
+            }
+
+            @Override
+            public void menuCanceled(MenuEvent e) {
+            }
+        });
+        file.add(recentMenu);
+        file.addSeparator();
         file.add(item("Зберегти", KeyEvent.VK_S, CTRL, () -> files.save(currentTab())));
         file.add(item("Зберегти як...", KeyEvent.VK_S, CTRL | SHIFT, () -> files.saveAs(currentTab())));
         file.add(item("Закрити вкладку", KeyEvent.VK_W, CTRL, () -> files.close(currentTab())));
@@ -202,23 +333,21 @@ public class MainWindow extends JFrame {
         snippetMenu.add(item("Керування сніпетами...", 0, 0,
                 () -> new SnippetManagerDialog(this, snippets).setVisible(true)));
 
-        JMenu settings = new JMenu("Налаштування");
-        JCheckBoxMenuItem highlightItem = new JCheckBoxMenuItem("Підсвічування синтаксису", true);
-        highlightItem.addActionListener(e -> highlight.setEnabled(highlightItem.isSelected()));
+        JMenu settingsMenu = new JMenu("Налаштування");
         for (HighlightStrategy strategy : highlight.strategies()) {
             JRadioButtonMenuItem radio = new JRadioButtonMenuItem(strategy.name());
             radio.addActionListener(e -> withTab(t -> highlight.setStrategy(t.document(), strategy)));
             syntaxGroup.add(radio);
             syntaxMenu.add(radio);
         }
-        settings.add(highlightItem);
-        settings.add(syntaxMenu);
-        settings.addSeparator();
-        settings.add(stub("Параметри...", 0, 0));
+        settingsMenu.add(syntaxMenu);
+        settingsMenu.addSeparator();
+        settingsMenu.add(item("Параметри...", KeyEvent.VK_S, CTRL | InputEvent.ALT_DOWN_MASK,
+                () -> new SettingsDialog(this, settings).setVisible(true)));
 
         JMenu help = new JMenu("Довідка");
         help.add(item("Про програму", 0, 0, () -> JOptionPane.showMessageDialog(this,
-                "TextEdit 0.7\nТекстовий редактор з підтримкою кодувань,\nмакросів, сніпетів і підсвічування Java.",
+                "TextEdit 1.0\nТекстовий редактор з підтримкою кодувань,\nмакросів, сніпетів, закладок і підсвічування Java.\n\nКурсовий проєкт, КПІ ім. Ігоря Сікорського, 2026",
                 "Про програму", JOptionPane.INFORMATION_MESSAGE)));
 
         bar.add(file);
@@ -227,7 +356,7 @@ public class MainWindow extends JFrame {
         bar.add(navigationMenu);
         bar.add(macroMenu);
         bar.add(snippetMenu);
-        bar.add(settings);
+        bar.add(settingsMenu);
         bar.add(help);
         return bar;
     }
@@ -316,8 +445,10 @@ public class MainWindow extends JFrame {
     public void addTab(Document document) {
         edits.attach(document);
         EditorTab tab = new EditorTab(document);
+        tab.applySettings(editorFont(), settings.tabSize());
         MacroRecorder.install(tab.textArea(), macros);
-        tab.setSnippetSupport(new SnippetSupport(tab, snippets, completion, edits, macros, statusBar::setMessage));
+        tab.setSnippetSupport(new SnippetSupport(tab, snippets, completion, edits, macros, statusBar::setMessage,
+                settings::autoCompletion));
         bookmarks.attach(document);
         highlight.attach(document);
         tab.textArea().setTokenSource(line -> highlight.tokens(document, line));
@@ -348,6 +479,15 @@ public class MainWindow extends JFrame {
     public void removeTab(EditorTab tab) {
         tabs.remove(tab);
         updateStatus();
+    }
+
+    public boolean hasTab(Document document) {
+        for (EditorTab tab : editorTabs()) {
+            if (tab.document() == document) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public void selectTab(Document document) {
@@ -427,6 +567,7 @@ public class MainWindow extends JFrame {
     }
 
     public void showError(String message, Throwable cause) {
+        AppLog.error(message, cause);
         String details = "";
         if (cause instanceof NoSuchFileException) {
             details = "\nФайл не знайдено.";
@@ -445,9 +586,20 @@ public class MainWindow extends JFrame {
     }
 
     private void exit() {
+        List<Path> openFiles = new ArrayList<>();
+        int active = 0;
+        for (EditorTab tab : editorTabs()) {
+            if (tab.document().path() != null) {
+                if (tab == currentTab()) {
+                    active = openFiles.size();
+                }
+                openFiles.add(tab.document().path());
+            }
+        }
         if (!files.closeAll()) {
             return;
         }
+        saveSession(openFiles, active);
         dispose();
         registry.stopAll();
         System.exit(0);

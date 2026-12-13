@@ -3,6 +3,7 @@ package ua.kpi.textedit.macro;
 public enum MacroAction {
 
     INSERT_TEXT("Ввести текст", false),
+    NEW_LINE("Новий рядок", true),
     DELETE_BACKWARD("Видалити символ ліворуч", true),
     DELETE_FORWARD("Видалити символ праворуч", true),
     MOVE_LEFT("Курсор ліворуч", true),

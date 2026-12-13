@@ -59,6 +59,13 @@ public class LineGutter extends JComponent {
             }
         });
         area.addCaretListener(e -> repaint());
+        area.addPropertyChangeListener("font", e -> {
+            setFont(area.getFont());
+            digits = 0;
+            updateWidth();
+            revalidate();
+            repaint();
+        });
         addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {

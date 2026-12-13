@@ -1,7 +1,9 @@
 package ua.kpi.textedit.ui;
 
 import ua.kpi.textedit.document.Document;
+import ua.kpi.textedit.editing.Indentation;
 
+import javax.swing.AbstractAction;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -11,9 +13,11 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.DefaultCaret;
+import javax.swing.text.DefaultEditorKit;
 import java.awt.BorderLayout;
 import java.awt.Font;
 import java.awt.Rectangle;
+import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.geom.Rectangle2D;
@@ -33,6 +37,14 @@ public class EditorTab extends JPanel {
         textArea.setTabSize(4);
         textArea.setCaret(new KeepSelectionCaret());
         textArea.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_H, InputEvent.CTRL_DOWN_MASK), "none");
+        textArea.getActionMap().put(DefaultEditorKit.insertBreakAction, new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (textArea.isEditable()) {
+                    textArea.replaceSelection(Indentation.newLine(lineBeforeCaret()));
+                }
+            }
+        });
         document.content().addDocumentListener(new DocumentListener() {
             @Override
             public void insertUpdate(DocumentEvent e) {
@@ -61,6 +73,11 @@ public class EditorTab extends JPanel {
             }
         } catch (BadLocationException ignored) {
         }
+    }
+
+    public void applySettings(Font font, int tabSize) {
+        textArea.setFont(font);
+        textArea.setTabSize(tabSize);
     }
 
     public void setGutter(JComponent gutter) {
@@ -128,6 +145,16 @@ public class EditorTab extends JPanel {
 
     public String title() {
         return (document.isModified() ? "*" : "") + document.title();
+    }
+
+    public String lineBeforeCaret() {
+        try {
+            int caret = textArea.getSelectionStart();
+            int start = textArea.getLineStartOffset(textArea.getLineOfOffset(caret));
+            return textArea.getText(start, caret - start);
+        } catch (BadLocationException e) {
+            return "";
+        }
     }
 
     public int lineOfOffset(int offset) {

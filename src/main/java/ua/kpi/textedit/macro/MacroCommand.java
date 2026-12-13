@@ -2,6 +2,7 @@ package ua.kpi.textedit.macro;
 
 import ua.kpi.textedit.editing.DeleteTextCommand;
 import ua.kpi.textedit.editing.ICommand;
+import ua.kpi.textedit.editing.Indentation;
 import ua.kpi.textedit.editing.InsertTextCommand;
 import ua.kpi.textedit.editing.TextBuffer;
 import ua.kpi.textedit.editing.TextCommand;
@@ -74,6 +75,14 @@ public class MacroCommand extends TextCommand {
             case INSERT_TEXT -> {
                 run(new InsertTextCommand(buffer, caret, step.param()));
                 caret += step.param().length();
+            }
+            case NEW_LINE -> {
+                for (int i = 0; i < n; i++) {
+                    int lineStart = buffer.lineStart(buffer.lineOf(caret));
+                    String text = Indentation.newLine(buffer.text(lineStart, caret - lineStart));
+                    run(new InsertTextCommand(buffer, caret, text));
+                    caret += text.length();
+                }
             }
             case DELETE_BACKWARD -> {
                 int k = Math.min(n, caret);

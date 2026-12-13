@@ -4,10 +4,13 @@ import ua.kpi.textedit.document.Document;
 import ua.kpi.textedit.document.DocumentService;
 import ua.kpi.textedit.document.LoadedFile;
 import ua.kpi.textedit.document.UnmappableTextException;
+import ua.kpi.textedit.settings.SettingsService;
+import ua.kpi.textedit.storage.StorageException;
 
 import javax.swing.JFileChooser;
 import javax.swing.JOptionPane;
 import javax.swing.SwingWorker;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.Cursor;
 import java.io.File;
 import java.io.IOException;
@@ -15,6 +18,8 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 
@@ -22,11 +27,29 @@ public class FileActions {
 
     private final MainWindow window;
     private final DocumentService documents;
-    private File lastDirectory;
+    private final SettingsService settings;
 
-    public FileActions(MainWindow window, DocumentService documents) {
+    public FileActions(MainWindow window, DocumentService documents, SettingsService settings) {
         this.window = window;
         this.documents = documents;
+        this.settings = settings;
+    }
+
+    private JFileChooser chooser() {
+        String last = settings.getString(SettingsService.LAST_DIRECTORY, null);
+        JFileChooser chooser = new JFileChooser(last != null ? new File(last) : null);
+        chooser.addChoosableFileFilter(new FileNameExtensionFilter("Java (*.java)", "java"));
+        chooser.addChoosableFileFilter(new FileNameExtensionFilter(
+                "Текстові файли (*.txt, *.md, *.log, *.csv, *.xml, *.json)", "txt", "md", "log", "csv", "xml", "json"));
+        chooser.setFileFilter(chooser.getAcceptAllFileFilter());
+        return chooser;
+    }
+
+    private void rememberDirectory(JFileChooser chooser) {
+        try {
+            settings.set(SettingsService.LAST_DIRECTORY, chooser.getCurrentDirectory().getAbsolutePath());
+        } catch (StorageException ignored) {
+        }
     }
 
     public void newDocument() {
@@ -34,15 +57,17 @@ public class FileActions {
     }
 
     public void open() {
-        JFileChooser chooser = new JFileChooser(lastDirectory);
+        JFileChooser chooser = chooser();
         chooser.setMultiSelectionEnabled(true);
         if (chooser.showOpenDialog(window) != JFileChooser.APPROVE_OPTION) {
             return;
         }
-        lastDirectory = chooser.getCurrentDirectory();
+        rememberDirectory(chooser);
+        List<Path> paths = new ArrayList<>();
         for (File file : chooser.getSelectedFiles()) {
-            openPath(file.toPath());
+            paths.add(file.toPath());
         }
+        openAll(paths, paths.size() - 1);
     }
 
     public void openPath(Path path) {
@@ -77,6 +102,68 @@ public class FileActions {
         }.execute();
     }
 
+    public void openAll(List<Path> paths, int activeIndex) {
+        if (paths.size() == 1) {
+            openPath(paths.get(0));
+            return;
+        }
+        window.statusBar().setMessage("Відкриття файлів: " + paths.size() + "...");
+        window.setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+        List<String> failed = new ArrayList<>();
+        new SwingWorker<List<Document>, Void>() {
+            @Override
+            protected List<Document> doInBackground() {
+                List<Document> opened = new ArrayList<>();
+                for (Path path : paths) {
+                    try {
+                        Optional<Document> existing = documents.findByPath(path);
+                        opened.add(existing.isPresent() ? existing.get() : documents.open(path, null));
+                    } catch (IOException e) {
+                        failed.add(path.getFileName() + " (" + e.getMessage() + ")");
+                        opened.add(null);
+                    }
+                }
+                return opened;
+            }
+
+            @Override
+            protected void done() {
+                window.setCursor(Cursor.getDefaultCursor());
+                try {
+                    List<Document> opened = get();
+                    Document active = null;
+                    for (int i = 0; i < opened.size(); i++) {
+                        Document document = opened.get(i);
+                        if (document == null) {
+                            continue;
+                        }
+                        if (window.hasTab(document)) {
+                            window.selectTab(document);
+                        } else {
+                            window.addTab(document);
+                        }
+                        if (i == activeIndex) {
+                            active = document;
+                        }
+                    }
+                    if (active != null) {
+                        window.selectTab(active);
+                    }
+                    if (window.editorTabs().isEmpty()) {
+                        newDocument();
+                    }
+                    window.statusBar().setMessage("Відкрито файлів: " + (opened.size() - failed.size()));
+                    if (!failed.isEmpty()) {
+                        JOptionPane.showMessageDialog(window, "Не вдалося відкрити:\n" + String.join("\n", failed),
+                                "Відкриття файлів", JOptionPane.WARNING_MESSAGE);
+                    }
+                } catch (InterruptedException | ExecutionException e) {
+                    window.showError("Не вдалося відкрити файли", cause(e));
+                }
+            }
+        }.execute();
+    }
+
     public boolean save(EditorTab tab) {
         if (tab == null) {
             return false;
@@ -93,12 +180,12 @@ public class FileActions {
             return false;
         }
         Document document = tab.document();
-        JFileChooser chooser = new JFileChooser(lastDirectory);
+        JFileChooser chooser = chooser();
         chooser.setSelectedFile(document.path() != null ? document.path().toFile() : new File(document.title() + ".txt"));
         if (chooser.showSaveDialog(window) != JFileChooser.APPROVE_OPTION) {
             return false;
         }
-        lastDirectory = chooser.getCurrentDirectory();
+        rememberDirectory(chooser);
         Path target = chooser.getSelectedFile().toPath();
         if (Files.exists(target) && !target.toAbsolutePath().equals(document.path())) {
             int answer = JOptionPane.showConfirmDialog(window,
